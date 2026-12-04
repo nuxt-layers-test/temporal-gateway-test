@@ -189,8 +189,8 @@ importers:
         specifier: github:nuxt-layers/error-normalisation#0f9b3c3eb33f63113232e470ea3c896a07037191
         version: https://codeload.github.com/nuxt-layers/error-normalisation/tar.gz/0f9b3c3eb33f63113232e470ea3c896a07037191
       '@nuxt-layers/temporal-gateway':
-        specifier: github:nuxt-layers/temporal-gateway#5a6a9b9cb7e3f6f69b36344346209eb2c1cd6fdc
-        version: https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/5a6a9b9cb7e3f6f69b36344346209eb2c1cd6fdc
+        specifier: github:nuxt-layers/temporal-gateway#3a17e296e98c961bd0155031f148dcb6e7cec029
+        version: https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/3a17e296e98c961bd0155031f148dcb6e7cec029
       '@temporalio/client':
         specifier: 1.24.0
         version: 1.24.0
@@ -353,8 +353,8 @@ packages:
     version: 0.1.0
     engines: {node: '>=26', pnpm: '>=12.25.1'}
 
-  '@nuxt-layers/temporal-gateway@https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/5a6a9b9cb7e3f6f69b36344346209eb2c1cd6fdc':
-    resolution: {gitHosted: true, integrity: sha512-Od3T073/QpA4br8IynsQ1ESm6afBubbkAS0VeR+Eqe75IgTC8wTP8YNLATkcJ9zRMZOcLeIHFQlXKNyQNyEpsg==, tarball: https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/5a6a9b9cb7e3f6f69b36344346209eb2c1cd6fdc}
+  '@nuxt-layers/temporal-gateway@https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/3a17e296e98c961bd0155031f148dcb6e7cec029':
+    resolution: {gitHosted: true, integrity: sha512-DTWzeiMQc0NbZmYlSmdI6bAJ3ymmLlI7E6uVrzE3lOykGZUzod700m0U0i5TQzNueWb6DUgvSUZqtjn54F6dZw==, tarball: https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/3a17e296e98c961bd0155031f148dcb6e7cec029}
     version: 0.1.0
     engines: {node: '>=26'}
 
@@ -1104,7 +1104,7 @@ snapshots:
 
   '@nuxt-layers/error-normalisation@https://codeload.github.com/nuxt-layers/error-normalisation/tar.gz/0f9b3c3eb33f63113232e470ea3c896a07037191': {}
 
-  '@nuxt-layers/temporal-gateway@https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/5a6a9b9cb7e3f6f69b36344346209eb2c1cd6fdc':
+  '@nuxt-layers/temporal-gateway@https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/3a17e296e98c961bd0155031f148dcb6e7cec029':
     dependencies:
       '@temporalio/activity': 1.24.0
       '@temporalio/client': 1.24.0
