@@ -4,7 +4,7 @@ Independent Node.js harness. Uses only compiled Gateway package exports for disp
 
 ## Development prerequisite
 
-Build the Gateway development branch locally; set TG_GATEWAY_DIR to its absolute package root. Temporary local package resolution is intentional until an immutable reviewed revision includes compiled exports and a lockfile. After that replace the local entry point with a pinned dependency and commit the generated lockfile.
+The Gateway dependency is pinned to the initial locally verified development commit 2712c2927ad5e200375fdb619025344475b04374. No local source checkout or link is required. This is a provisional development pin, not an accepted master revision; update to the accepted commit after independent acceptance. Generate and commit the harness lockfile before requiring frozen CI installation.
 
 Run pnpm install --no-frozen-lockfile, then pnpm test:contract. Provision dedicated temporal-gateway-test Reader, Writer and Worker roles using the infrastructure new-desktop-temporal-consumer.ps1 script. Set TG_OWNER=temporal-gateway-test and TG_READER_DIR, TG_WRITER_DIR, TG_WORKER_DIR to the provisioned consumer directories. Run pnpm test:temporal with secured Docker Desktop running. Never copy credentials into this repository.
 
