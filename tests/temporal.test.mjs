@@ -150,3 +150,34 @@ test('secured Temporal: active activity heartbeat survives forced worker termina
     await gateway.close();ledger.close();await rm(dir,{recursive:true,force:true});
   }
 });
+
+test('secured Temporal provider enforces Reader write denial and cross-namespace isolation',{timeout:60000},async()=>{
+  const reference=resourceReference(scope('security-denial'),'execution');
+  const provider=desktopProvider(config(writerDir,'Writer'));
+  function permissionDenied(error){
+    const visited=new Set();
+    for(let e=error;e&&typeof e==='object'&&!visited.has(e);e=e.cause){
+      visited.add(e);
+      if(e.code===7)return true;
+    }
+    return false;
+  }
+  try{
+    await probe(async client=>{
+      await client.workflowService.describeNamespace({namespace:'nl-'+owner});
+      await assert.rejects(
+        ()=>client.workflow.start('acceptanceWorkflow',{workflowId:reference,taskQueue:queue,args:['security-fixture'],workflowExecutionTimeout:30000}),
+        permissionDenied,'Reader must receive explicit provider PERMISSION_DENIED');
+      await assert.rejects(
+        ()=>client.workflowService.describeWorkflowExecution({namespace:'default',execution:{workflowId:reference}}),
+        permissionDenied,'Cross-namespace access must receive explicit provider PERMISSION_DENIED');
+    });
+    assert.equal(await provider.observe(reference,'execution'),null,'Denied write must not create execution');
+  }finally{
+    // If the negative check unexpectedly created a fixture, cancel only that fixture.
+    try {
+      const observation=await provider.observe(reference,'execution');
+      if(observation?.runId&&observation.status==='RUNNING')await provider.execute(reference,{kind:'cancel',runId:observation.runId});
+    }finally{await provider.close();}
+  }
+});
