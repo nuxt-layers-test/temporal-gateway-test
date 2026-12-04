@@ -30,8 +30,8 @@ async function bounded(promise,ms,label){
   let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timed out: '+label)),ms);})]);}
   finally{clearTimeout(timer);}
 }
-function launch(){
-  const child=fork(fileURLToPath(new URL('../fixtures/worker.mjs',import.meta.url)),[queue],{stdio:['ignore','inherit','inherit','ipc']});
+function launch(mode='normal'){
+  const child=fork(fileURLToPath(new URL('../fixtures/worker.mjs',import.meta.url)),[queue,mode],{stdio:['ignore','inherit','inherit','ipc']});
   const exited=once(child,'exit');void exited.catch(()=>{});
   const ready=bounded(Promise.race([once(child,'message').then(([m])=>assert.equal(m.state,'polling')),exited.then(()=>{throw Error('Worker exited before polling');})]),45000,'worker polling');
   void ready.catch(()=>{});
@@ -113,5 +113,40 @@ test('secured Temporal: dispatch, persisted workflow checkpoint, worker crash/re
     if(scheduleCreated)await provider.execute(resourceReference(scope('schedule'),'schedule'),{kind:'schedule-delete'}).catch(()=>{});
     for(const w of [first,second])if(w&&w.child.exitCode===null&&w.child.signalCode===null){w.child.kill('SIGKILL');await bounded(w.exited,10000,'cleanup').catch(()=>{});}
     await gateway.close();await readGateway.close();ledger.close();await rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('secured Temporal: active activity heartbeat survives forced worker termination and recovers on attempt two',{timeout:180000},async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'tg-heartbeat-'));
+  const ledger=openLedger(join(dir,'owner.sqlite'));
+  const provider=desktopProvider(config(writerDir,'Writer'));
+  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null},{heartbeatWorkflow:[queue]},[]);
+  const context=ctx('heartbeat','heartbeat-start');
+  let first,replacement,receipt;
+  try{
+    first=launch('first');await first.ready;
+    receipt=await gateway.execute(context,{...start,handler:'heartbeatWorkflow',payloadRef:'checkpoint-ref'});
+    assert.equal(receipt.disposition,'accepted');assert(receipt.runId);
+    await deadline(async()=>probe(async client=>{
+      const d=await client.workflowService.describeWorkflowExecution({namespace:'nl-'+owner,execution:{workflowId:receipt.reference,runId:receipt.runId}});
+      const activity=d.pendingActivities?.find(a=>a.attempt===1);
+      const payload=activity?.heartbeatDetails?.payloads?.[0];
+      return !!payload?.data && JSON.parse(Buffer.from(payload.data).toString('utf8'))==='checkpoint-ref';
+    }),'provider-persisted attempt-one heartbeat');
+    assert.equal(first.child.exitCode,null);
+    await stop(first,true);
+    replacement=launch('replacement');await replacement.ready;
+    await deadline(async()=> (await gateway.reconcile(context,'execution',receipt.runId)).status==='COMPLETED','recovered activity completion',90000);
+    const observed=await probe(async client=>{
+      const handle=client.workflow.getHandle(receipt.reference,receipt.runId);
+      return {result:await handle.result(),history:await handle.fetchHistory()};
+    });
+    assert.equal(observed.result,'recovered:checkpoint-ref');
+    assert.equal(observed.history.events?.filter(e=>e.activityTaskCompletedEventAttributes).length,1);
+    await stop(replacement);
+  }finally{
+    if(receipt?.runId)await provider.execute(receipt.reference,{kind:'cancel',runId:receipt.runId}).catch(()=>{});
+    for(const w of [first,replacement])if(w&&w.child.exitCode===null&&w.child.signalCode===null){w.child.kill('SIGKILL');await bounded(w.exited,10000,'cleanup').catch(()=>{});}
+    await gateway.close();ledger.close();await rm(dir,{recursive:true,force:true});
   }
 });
