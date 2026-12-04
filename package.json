@@ -15,6 +15,6 @@
   "dependencies": {
     "@temporalio/client": "1.24.0",
     "@temporalio/workflow": "1.24.0",
-    "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#2712c2927ad5e200375fdb619025344475b04374"
+    "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#fd7933116d79b2f0b7dacc12c9a78c12c1b64f13"
   }
 }
