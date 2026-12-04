@@ -23,6 +23,7 @@ const worker=new DesktopWorker({owner,directory,role:'Worker',timeoutMs:10000},{
 await worker.start();
 if(worker.state!=='polling')throw Error('Worker did not enter polling state');
 process.on('message',async message=>{
+  if(message==='status'){process.send?.({state:worker.state,credentialGeneration:worker.credentialGeneration});return;}
   if(message!=='stop')return;
   const state=await worker.drain();
   process.send?.({state},()=>process.exit(state==='stopped'?0:1));

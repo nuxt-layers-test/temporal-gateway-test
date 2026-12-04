@@ -1,7 +1,7 @@
 #Requires -Version 7
 [CmdletBinding()]
-param([switch]$ContractsOnly, [switch]$AcceptTemporalRestart)
-if ($ContractsOnly -and $AcceptTemporalRestart) { throw 'ContractsOnly and AcceptTemporalRestart cannot be combined.' }
+param([switch]$ContractsOnly, [switch]$AcceptTemporalRestart, [switch]$AcceptCredentialRenewal)
+if ($ContractsOnly -and ($AcceptTemporalRestart -or $AcceptCredentialRenewal)) { throw 'ContractsOnly and AcceptTemporalRestart cannot be combined.' }
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location (Join-Path $PSScriptRoot '..')
@@ -33,6 +33,8 @@ try {
             $previous['TG_ACCEPT_TEMPORAL_RESTART'] = [Environment]::GetEnvironmentVariable('TG_ACCEPT_TEMPORAL_RESTART','Process')
             Remove-Item Env:TG_ACCEPT_TEMPORAL_RESTART -ErrorAction SilentlyContinue
         }
+        $previous['TG_ACCEPT_CREDENTIAL_RENEWAL'] = [Environment]::GetEnvironmentVariable('TG_ACCEPT_CREDENTIAL_RENEWAL','Process')
+        if ($AcceptCredentialRenewal) { $env:TG_ACCEPT_CREDENTIAL_RENEWAL = 'yes' } else { Remove-Item Env:TG_ACCEPT_CREDENTIAL_RENEWAL -ErrorAction SilentlyContinue }
         pnpm test:temporal
     } finally {
         foreach ($key in $previous.Keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }

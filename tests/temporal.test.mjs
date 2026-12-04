@@ -46,8 +46,8 @@ async function stop(w,crash=false){
 }
 // Independent read-only provider probe. Used only to prove checkpoint and
 // completion, never to dispatch or replace Gateway commands.
-async function probe(fn){
-  const read=n=>readFile(join(readerDir,n));
+async function probe(fn,directory=readerDir){
+  const read=n=>readFile(join(directory,n));
   const [ca,crt,key,token]=await Promise.all([read('ca.crt'),read('client.crt'),read('client.key'),read('token.jwt')]);
   const c=Connection.lazy({address:'127.0.0.1:7233',tls:{serverRootCACertificate:ca,serverNameOverride:'temporal',clientCertPair:{crt,key}},metadata:{authorization:'Bearer '+token.toString().trim()},connectTimeout:10000});
   try{return await c.withDeadline(Date.now()+10000,()=>fn(new Client({connection:c,namespace:'nl-'+owner})));}finally{await c.close();}
@@ -234,5 +234,112 @@ test('secured Temporal: provider outage and restart preserve the original execut
       if(worker&&worker.child.exitCode===null&&worker.child.signalCode===null){worker.child.kill('SIGKILL');await bounded(worker.exited,10000,'cleanup').catch(()=>{});}
       await gateway.close();ledger.close();await rm(dir,{recursive:true,force:true});
     }
+  }
+});
+
+test('secured Temporal: schedule timing and overlap, read-only queue and bounded inventory projections',{timeout:120000},async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'tg-operations-'));
+  const ledger=openLedger(join(dir,'owner.sqlite'));
+  const provider=desktopProvider(config(writerDir,'Writer'));
+  const reader=desktopProvider(config(readerDir,'Reader'));
+  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null},{acceptanceWorkflow:[queue]},['finish']);
+  const ec=ctx('operations','operations-start'),sc=ctx('operations-schedule','operations-schedule-create');
+  const schedule={kind:'schedule-create',handler:start.handler,queue,payloadRef:'fixture-ref',timeoutMs:30000,intervalMs:60000,catchupMs:10000,offsetMs:10000,startAt:'2040-01-01T00:00:00.000Z',endAt:'2040-01-02T00:00:00.000Z',overlap:'BUFFER_ONE'};
+  let worker,execution,scheduleReceipt;
+  try{
+    worker=launch();await worker.ready;
+    await deadline(async()=>{
+      const q=await reader.inspectQueue(queue);
+      return q.state==='observed' && q.workflowPollers>0 && q.activityPollers>0;
+    },'provider-observed workflow and activity pollers');
+    assert.equal((await provider.inspectQueue(queue)).state,'unknown');
+    assert.equal((await provider.inventory()).state,'unknown');
+    execution=await gateway.execute(ec,start);assert.equal(execution.disposition,'accepted');
+    scheduleReceipt=await gateway.execute(sc,schedule);assert.equal(scheduleReceipt.disposition,'accepted');
+    const description=await probe(client=>client.schedule.getHandle(scheduleReceipt.reference).describe());
+    assert.equal(description.state.paused,true);
+    assert.equal(description.spec.intervals[0].every,60000);
+    assert.equal(description.spec.intervals[0].offset,10000);
+    assert.equal(description.spec.startAt.toISOString(),schedule.startAt);
+    assert.equal(description.spec.endAt.toISOString(),schedule.endAt);
+    assert.equal(description.policies.overlap,'BUFFER_ONE');
+    assert.equal(description.policies.catchupWindow,10000);
+    const updated=await gateway.execute(ctx('operations-schedule','operations-schedule-update',2),{...schedule,kind:'schedule-update',offsetMs:20000,overlap:'SKIP'});
+    assert.equal(updated.disposition,'accepted');
+    const updatedDescription=await probe(client=>client.schedule.getHandle(scheduleReceipt.reference).describe());
+    assert.equal(updatedDescription.spec.intervals[0].offset,20000);
+    assert.equal(updatedDescription.policies.overlap,'SKIP');
+    assert.equal(updatedDescription.state.paused,true);
+    await deadline(async()=>{
+      const view=await reader.inventory();
+      if(view.state!=='observed')return false;
+      assert.equal(view.coverage,'first-page-only');
+      assert(view.executions.length<=50&&view.schedules.length<=50);
+      assert(!JSON.stringify(view).includes('fixture-ref'));
+      return view.executions.some(e=>e.reference===execution.reference&&e.status==='RUNNING')&&view.schedules.some(s=>s.reference===scheduleReceipt.reference&&s.status==='paused');
+    },'redacted provider inventory');
+    await stop(worker);
+  }finally{
+    if(execution?.runId)await provider.execute(execution.reference,{kind:'cancel',runId:execution.runId}).catch(()=>{});
+    if(scheduleReceipt?.disposition!=='rejected'&&scheduleReceipt?.reference)await provider.execute(scheduleReceipt.reference,{kind:'schedule-delete'}).catch(()=>{});
+    if(worker&&worker.child.exitCode===null&&worker.child.signalCode===null){worker.child.kill('SIGKILL');await bounded(worker.exited,10000,'cleanup').catch(()=>{});}
+    await gateway.close();await reader.close();ledger.close();await rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('secured Temporal: infrastructure token renewal is loaded by a live worker and authenticated clients',{
+  timeout:180000,skip:process.env.TG_ACCEPT_CREDENTIAL_RENEWAL!=='yes'?'Explicit local token-maintenance restart approval required':false
+},async()=>{
+  const run=promisify(execFile);
+  const docker=async(...args)=>(await run('docker',args,{timeout:60000,windowsHide:true})).stdout.trim();
+  assert(!process.env.DOCKER_HOST&&!process.env.DOCKER_CONTEXT);
+  assert.equal(await docker('context','show'),'desktop-linux');
+  assert.match(await docker('info','--format','{{.OperatingSystem}}'),/Docker Desktop/);
+  const ids=(await docker('ps','-q','--filter','label=com.docker.compose.project=nuxt-layers-maintenance','--filter','label=com.docker.compose.service=temporal-token-renewal')).split(/\s+/).filter(Boolean);
+  assert.equal(ids.length,1,'Running Docker-owned token renewal service required');
+  assert.match(ids[0],/^[a-f0-9]{12,64}$/);
+  const dir=await mkdtemp(join(tmpdir(),'tg-renewal-'));
+  const ledger=openLedger(join(dir,'owner.sqlite'));
+  const provider=desktopProvider(config(writerDir,'Writer'));
+  const reader=desktopProvider(config(readerDir,'Reader'));
+  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null},{acceptanceWorkflow:[queue]},['finish']);
+  const context=ctx('renewal','renewal-start');
+  let worker,receipt;
+  async function generation(){
+    const next=once(worker.child,'message');
+    worker.child.send('status');
+    const [state]=await bounded(next,5000,'worker credential observation');
+    assert.equal(state.state,'polling');
+    return state.credentialGeneration;
+  }
+  const directories=[readerDir,writerDir,workerDir];
+  const digest=async directory=>{
+    const {createHash}=await import('node:crypto');
+    return createHash('sha256').update(await readFile(join(directory,'token.jwt'))).digest('hex');
+  };
+  try{
+    worker=launch();await worker.ready;
+    const initialGeneration=await generation();assert.equal(initialGeneration,1);
+    receipt=await gateway.execute(context,{...start,timeoutMs:180000});assert.equal(receipt.disposition,'accepted');
+    await deadline(async()=>probe(async client=>(await client.workflow.getHandle(receipt.reference,receipt.runId).fetchHistory()).events?.some(e=>e.workflowTaskCompletedEventAttributes)),'pre-renewal workflow checkpoint');
+    const before=await Promise.all(directories.map(digest));
+    // Infrastructure owns issuance; restart only the renewal service, not Temporal.
+    await docker('restart','--time','10',ids[0]);
+    await deadline(async()=>{
+      const after=await Promise.all(directories.map(digest));
+      return after.every((hash,i)=>hash!==before[i]);
+    },'all scoped token files renewed',60000);
+    await deadline(async()=> (await generation())>initialGeneration,'running worker applied changed token',65000);
+    assert.equal((await gateway.readiness()).state,'ready');
+    await reader.readiness();
+    await probe(client=>client.workflowService.describeNamespace({namespace:'nl-'+owner}),workerDir);
+    assert.equal((await gateway.execute(ctx('renewal','renewal-finish'),{kind:'signal',signal:'finish',runId:receipt.runId,payloadRef:'fixture-ref'})).disposition,'accepted');
+    await deadline(async()=> (await gateway.reconcile(context,'execution',receipt.runId)).status==='COMPLETED','live worker completes after credential renewal');
+    assert.equal(await probe(client=>client.workflow.getHandle(receipt.reference,receipt.runId).result()),'matched');
+    await stop(worker);
+  }finally{
+    if(receipt?.runId)await provider.execute(receipt.reference,{kind:'cancel',runId:receipt.runId}).catch(()=>{});
+    if(worker&&worker.child.exitCode===null&&worker.child.signalCode===null){worker.child.kill('SIGKILL');await bounded(worker.exited,10000,'cleanup').catch(()=>{});}
+    await gateway.close();await reader.close();ledger.close();await rm(dir,{recursive:true,force:true});
   }
 });
