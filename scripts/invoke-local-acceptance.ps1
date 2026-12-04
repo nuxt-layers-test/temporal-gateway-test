@@ -1,6 +1,7 @@
 #Requires -Version 7
 [CmdletBinding()]
-param([switch]$ContractsOnly)
+param([switch]$ContractsOnly, [switch]$AcceptTemporalRestart)
+if ($ContractsOnly -and $AcceptTemporalRestart) { throw 'ContractsOnly and AcceptTemporalRestart cannot be combined.' }
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location (Join-Path $PSScriptRoot '..')
@@ -24,6 +25,13 @@ try {
         foreach ($key in $values.Keys) {
             $previous[$key] = [Environment]::GetEnvironmentVariable($key,'Process')
             [Environment]::SetEnvironmentVariable($key,$values[$key],'Process')
+        }
+        if ($AcceptTemporalRestart) {
+            $previous['TG_ACCEPT_TEMPORAL_RESTART'] = [Environment]::GetEnvironmentVariable('TG_ACCEPT_TEMPORAL_RESTART','Process')
+            $env:TG_ACCEPT_TEMPORAL_RESTART = 'yes'
+        } else {
+            $previous['TG_ACCEPT_TEMPORAL_RESTART'] = [Environment]::GetEnvironmentVariable('TG_ACCEPT_TEMPORAL_RESTART','Process')
+            Remove-Item Env:TG_ACCEPT_TEMPORAL_RESTART -ErrorAction SilentlyContinue
         }
         pnpm test:temporal
     } finally {

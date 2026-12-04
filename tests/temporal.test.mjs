@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { fork } from 'node:child_process';
+import { fork, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { mkdtemp,rm,readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -179,5 +180,59 @@ test('secured Temporal provider enforces Reader write denial and cross-namespace
       const observation=await provider.observe(reference,'execution');
       if(observation?.runId&&observation.status==='RUNNING')await provider.execute(reference,{kind:'cancel',runId:observation.runId});
     }finally{await provider.close();}
+  }
+});
+
+test('secured Temporal: provider outage and restart preserve the original execution',{
+  timeout:240000,skip:process.env.TG_ACCEPT_TEMPORAL_RESTART!=='yes'?'Explicit local restart approval required':false
+},async()=>{
+  const run=promisify(execFile);
+  const docker=async(...args)=>(await run('docker',args,{timeout:60000,windowsHide:true})).stdout.trim();
+  assert(!process.env.DOCKER_HOST&&!process.env.DOCKER_CONTEXT,'Explicit Docker host/context override not permitted');
+  assert.equal(await docker('context','show'),'desktop-linux');
+  assert.match(await docker('info','--format','{{.OperatingSystem}}'),/Docker Desktop/);
+  const ids=(await docker('ps','-q','--filter','label=com.docker.compose.project=nuxt-layers-development','--filter','label=com.docker.compose.service=temporal')).split(/\s+/).filter(Boolean);
+  assert.equal(ids.length,1,'Exactly one running development Temporal service required');
+  const container=ids[0];
+  assert.match(container,/^[a-f0-9]{12,64}$/);
+  const dir=await mkdtemp(join(tmpdir(),'tg-restart-'));
+  const ledger=openLedger(join(dir,'owner.sqlite'));
+  const provider=desktopProvider(config(writerDir,'Writer'));
+  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null},{acceptanceWorkflow:[queue]},['finish']);
+  const context=ctx('restart','restart-start');
+  let receipt,worker,restoreRequired=false;
+  try{
+    assert.equal((await gateway.readiness()).state,'ready');
+    worker=launch();await worker.ready;
+    receipt=await gateway.execute(context,{...start,timeoutMs:300000});
+    assert.equal(receipt.disposition,'accepted');assert(receipt.runId);
+    await deadline(async()=>probe(async client=>{
+      const history=await client.workflow.getHandle(receipt.reference,receipt.runId).fetchHistory();
+      return history.events?.some(e=>e.workflowTaskCompletedEventAttributes);
+    }),'persisted pre-outage workflow checkpoint');
+    await stop(worker);
+    restoreRequired=true;
+    await docker('stop','--time','10',container);
+    assert.equal(await docker('inspect','--format','{{.State.Running}}',container),'false');
+    assert.equal((await gateway.readiness()).state,'degraded');
+    assert.equal((await gateway.reconcile(context,'execution',receipt.runId)).state,'unknown');
+    await docker('start',container);
+    restoreRequired=false;
+    await deadline(async()=> (await gateway.readiness()).state==='ready','authenticated provider recovery',90000);
+    const observation=await gateway.reconcile(context,'execution',receipt.runId);
+    assert.equal(observation.state,'observed');assert.equal(observation.runId,receipt.runId);assert.equal(observation.status,'RUNNING');
+    worker=launch();await worker.ready;
+    assert.equal((await gateway.execute(ctx('restart','restart-finish'),{kind:'signal',signal:'finish',runId:receipt.runId,payloadRef:'fixture-ref'})).disposition,'accepted');
+    await deadline(async()=> (await gateway.reconcile(context,'execution',receipt.runId)).status==='COMPLETED','same execution completed after provider restart');
+    assert.equal(await probe(client=>client.workflow.getHandle(receipt.reference,receipt.runId).result()),'matched');
+    await stop(worker);
+  }finally{
+    try{
+      if(restoreRequired)await docker('start',container);
+      if(receipt?.runId)await provider.execute(receipt.reference,{kind:'cancel',runId:receipt.runId}).catch(()=>{});
+    }finally{
+      if(worker&&worker.child.exitCode===null&&worker.child.signalCode===null){worker.child.kill('SIGKILL');await bounded(worker.exited,10000,'cleanup').catch(()=>{});}
+      await gateway.close();ledger.close();await rm(dir,{recursive:true,force:true});
+    }
   }
 });
