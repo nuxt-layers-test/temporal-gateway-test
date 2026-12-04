@@ -278,6 +278,10 @@ test('secured Temporal: schedule timing and overlap, read-only queue and bounded
       assert(!JSON.stringify(view).includes('fixture-ref'));
       return view.executions.some(e=>e.reference===execution.reference&&e.status==='RUNNING')&&view.schedules.some(s=>s.reference===scheduleReceipt.reference&&s.status==='paused');
     },'redacted provider inventory');
+    assert.equal((await gateway.execute(ctx('operations','operations-finish'),{kind:'signal',signal:'finish',runId:execution.runId,payloadRef:'fixture-ref'})).disposition,'accepted');
+    await deadline(async()=> (await gateway.reconcile(ec,'execution',execution.runId)).status==='COMPLETED','fixture execution completed');
+    assert.equal((await gateway.execute(ctx('operations-schedule','operations-schedule-delete',2),{kind:'schedule-delete'})).disposition,'accepted');
+    scheduleReceipt=null;
     await stop(worker);
   }finally{
     if(execution?.runId)await provider.execute(execution.reference,{kind:'cancel',runId:execution.runId}).catch(()=>{});
