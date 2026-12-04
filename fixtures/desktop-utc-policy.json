@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "revision": "desktop-utc-v2",
+  "leapPolicy": "unsmeared-utc",
+  "windowsPeers": [
+    "ntp1.npl.co.uk",
+    "ntp2.npl.co.uk",
+    "time.cloudflare.com"
+  ],
+  "ntsPeers": [
+    "time.cloudflare.com",
+    "sth1.nts.netnod.se"
+  ],
+  "maxNativeAgeSeconds": 900,
+  "maxWitnessAgeSeconds": 180,
+  "maxHoldoverSeconds": 600,
+  "maxOffsetMilliseconds": 1000,
+  "maxUncertaintyMilliseconds": 2000,
+  "maxSkewPpm": 100,
+  "validForSeconds": 15
+}

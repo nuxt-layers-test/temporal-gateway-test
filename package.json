@@ -9,13 +9,18 @@
   "packageManager": "pnpm@12.25.1",
   "scripts": {
     "test:contract": "node --test tests/contract.test.mjs",
-    "test:temporal": "node --test --test-concurrency=1 tests/temporal.test.mjs",
+    "test:temporal": "node --import tsx --test --test-concurrency=1 tests/temporal.test.mjs",
     "test": "pnpm test:contract"
   },
   "dependencies": {
     "@temporalio/client": "1.24.0",
     "@temporalio/workflow": "1.24.0",
-    "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#3a17e296e98c961bd0155031f148dcb6e7cec029",
-    "@nuxt-layers/error-normalisation": "github:nuxt-layers/error-normalisation#0f9b3c3eb33f63113232e470ea3c896a07037191"
+    "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#a2116c2e767263f013e84e81902be1ab7b5802ef",
+    "@nuxt-layers/error-normalisation": "github:nuxt-layers/error-normalisation#0f9b3c3eb33f63113232e470ea3c896a07037191",
+    "@nuxt-layers/clock": "github:nuxt-layers/clock#292a94d28bc7bd3c8003796a4436d588750ce5f3",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
   }
 }

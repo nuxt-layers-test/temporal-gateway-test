@@ -11,20 +11,28 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client,Connection } from '@temporalio/client';
 import { Gateway,desktopProvider,resourceReference } from '../fixtures/gateway.mjs';
+import { qualifiedClock } from '../fixtures/clock.ts';
+import { performance } from 'node:perf_hooks';
 import { openLedger } from '../fixtures/ledger.mjs';
 
 const owner=process.env.TG_OWNER;
 const writerDir=process.env.TG_WRITER_DIR,readerDir=process.env.TG_READER_DIR,workerDir=process.env.TG_WORKER_DIR;
 if(owner!=='temporal-gateway-test'||!writerDir||!readerDir||!workerDir)throw Error('Provision dedicated temporal-gateway-test Reader, Writer and Worker credentials; no shared namespace');
-const config=(directory,role)=>({owner,directory,role,timeoutMs:10000});
+const config=(directory,role)=>({owner,directory,role,timeoutMs:10000,clock:qualifiedClock});
+async function requiredInstant(){
+  const instant=await qualifiedClock.now();
+  assert(instant,'Current infrastructure UTC qualification required by Clock; check infrastructure UTC status');
+  return instant;
+}
+await requiredInstant();
 const key='tg-'+randomUUID();
 const queue=key;
 const scope=resource=>({owner:'acceptance',tenant:'fixture',resource:key+'-'+resource});
 const ctx=(resource,op,revision=1)=>({scope:scope(resource),revision,operationId:key+'-'+op,correlation:key});
 const start={kind:'start',handler:'acceptanceWorkflow',queue,payloadRef:'fixture-ref',timeoutMs:180000};
 const deadline=async(fn,label,ms=45000)=>{
-  const end=Date.now()+ms;
-  while(Date.now()<end){if(await fn())return;await sleep(250);}
+  const end=performance.now()+ms;
+  while(performance.now()<end){if(await fn())return;await sleep(250);}
   throw Error('Timed out: '+label);
 };
 async function bounded(promise,ms,label){
@@ -50,13 +58,13 @@ async function probe(fn,directory=readerDir){
   const read=n=>readFile(join(directory,n));
   const [ca,crt,key,token]=await Promise.all([read('ca.crt'),read('client.crt'),read('client.key'),read('token.jwt')]);
   const c=Connection.lazy({address:'127.0.0.1:7233',tls:{serverRootCACertificate:ca,serverNameOverride:'temporal',clientCertPair:{crt,key}},metadata:{authorization:'Bearer '+token.toString().trim()},connectTimeout:10000});
-  try{return await c.withDeadline(Date.now()+10000,()=>fn(new Client({connection:c,namespace:'nl-'+owner})));}finally{await c.close();}
+  try{return await c.withDeadline(Date.parse(await requiredInstant())+10000,()=>fn(new Client({connection:c,namespace:'nl-'+owner})));}finally{await c.close();}
 }
 test('secured Temporal: dispatch, persisted workflow checkpoint, worker crash/restart, signal, cancellation, schedule and lost acknowledgement', {timeout:240000}, async()=>{
   const dir=await mkdtemp(join(tmpdir(),'tg-acceptance-'));
   const ledger=openLedger(join(dir,'owner.sqlite'));
   const provider=desktopProvider(config(writerDir,'Writer'));
-  const ports={ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null};
+  const ports={ledger,authorise:async c=>c.scope.tenant==='fixture',now:qualifiedClock.now};
   const gateway=new Gateway(provider,ports,{acceptanceWorkflow:[queue]},['finish']);
   const reader=desktopProvider(config(readerDir,'Reader'));
   const readGateway=new Gateway(reader,ports,{acceptanceWorkflow:[queue]},['finish']);
@@ -121,7 +129,7 @@ test('secured Temporal: active activity heartbeat survives forced worker termina
   const dir=await mkdtemp(join(tmpdir(),'tg-heartbeat-'));
   const ledger=openLedger(join(dir,'owner.sqlite'));
   const provider=desktopProvider(config(writerDir,'Writer'));
-  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null},{heartbeatWorkflow:[queue]},[]);
+  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:qualifiedClock.now},{heartbeatWorkflow:[queue]},[]);
   const context=ctx('heartbeat','heartbeat-start');
   let first,replacement,receipt;
   try{
@@ -198,7 +206,7 @@ test('secured Temporal: provider outage and restart preserve the original execut
   const dir=await mkdtemp(join(tmpdir(),'tg-restart-'));
   const ledger=openLedger(join(dir,'owner.sqlite'));
   const provider=desktopProvider(config(writerDir,'Writer'));
-  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null},{acceptanceWorkflow:[queue]},['finish']);
+  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:qualifiedClock.now},{acceptanceWorkflow:[queue]},['finish']);
   const context=ctx('restart','restart-start');
   let receipt,worker,restoreRequired=false;
   try{
@@ -242,7 +250,7 @@ test('secured Temporal: schedule timing and overlap, read-only queue and bounded
   const ledger=openLedger(join(dir,'owner.sqlite'));
   const provider=desktopProvider(config(writerDir,'Writer'));
   const reader=desktopProvider(config(readerDir,'Reader'));
-  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null},{acceptanceWorkflow:[queue]},['finish']);
+  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:qualifiedClock.now},{acceptanceWorkflow:[queue]},['finish']);
   const ec=ctx('operations','operations-start'),sc=ctx('operations-schedule','operations-schedule-create');
   const schedule={kind:'schedule-create',handler:start.handler,queue,payloadRef:'fixture-ref',timeoutMs:30000,intervalMs:60000,catchupMs:10000,offsetMs:10000,startAt:'2040-01-01T00:00:00.000Z',endAt:'2040-01-02T00:00:00.000Z',overlap:'BUFFER_ONE'};
   let worker,execution,scheduleReceipt;
@@ -306,7 +314,7 @@ test('secured Temporal: infrastructure token renewal is loaded by a live worker 
   const ledger=openLedger(join(dir,'owner.sqlite'));
   const provider=desktopProvider(config(writerDir,'Writer'));
   const reader=desktopProvider(config(readerDir,'Reader'));
-  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null},{acceptanceWorkflow:[queue]},['finish']);
+  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:qualifiedClock.now},{acceptanceWorkflow:[queue]},['finish']);
   const context=ctx('renewal','renewal-start');
   let worker,receipt;
   async function generation(){
@@ -345,5 +353,20 @@ test('secured Temporal: infrastructure token renewal is loaded by a live worker 
     if(receipt?.runId)await provider.execute(receipt.reference,{kind:'cancel',runId:receipt.runId}).catch(()=>{});
     if(worker&&worker.child.exitCode===null&&worker.child.signalCode===null){worker.child.kill('SIGKILL');await bounded(worker.exited,10000,'cleanup').catch(()=>{});}
     await gateway.close();await reader.close();ledger.close();await rm(dir,{recursive:true,force:true});
+  }
+});
+
+
+test('secured Temporal: provider access fails closed without a qualified Clock or with an expired token according to Clock',{timeout:30000},async()=>{
+  const valid=desktopProvider(config(readerDir,'Reader'));
+  try{await valid.readiness();}finally{await valid.close();}
+  for(const clock of [{now:async()=>null},{now:async()=>{throw Error('private clock failure');}},{now:async()=>'2026-02-30T00:00:00.000Z'},{now:async()=>'2099-01-01T00:00:00.000Z'}]){
+    const reader=desktopProvider({...config(readerDir,'Reader'),clock});
+    const gateway=new Gateway(reader,{authorise:async()=>true,ledger:{async claim(){throw Error('No writes');},async record(){throw Error('No writes');}},now:clock.now},{},[]);
+    try{
+      assert.equal((await gateway.readiness()).state,'degraded');
+      assert.equal((await gateway.reconcile(ctx('clock-denied','observe'),'execution')).state,'unknown');
+      assert.equal((await reader.inventory()).state,'unknown');
+    }finally{await gateway.close();}
   }
 });
