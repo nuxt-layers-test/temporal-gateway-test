@@ -1,0 +1,19 @@
+{
+  "name": "@nuxt-layers-test/temporal-gateway-test",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": "26.14.0"
+  },
+  "packageManager": "pnpm@12.25.1",
+  "scripts": {
+    "test:contract": "node --test tests/contract.test.mjs",
+    "test:temporal": "node --test --test-concurrency=1 tests/temporal.test.mjs",
+    "test": "pnpm test:contract"
+  },
+  "dependencies": {
+    "@temporalio/client": "1.24.0",
+    "@temporalio/workflow": "1.24.0"
+  }
+}
