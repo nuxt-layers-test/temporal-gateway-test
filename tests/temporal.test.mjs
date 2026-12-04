@@ -1,0 +1,152 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp,rm,readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { Client,Connection } from '@temporalio/client';
+import { Gateway,desktopProvider,resourceReference } from '../fixtures/gateway.mjs';
+import { openLedger } from '../fixtures/ledger.mjs';
+
+const owner=process.env.TG_OWNER;
+const writerDir=process.env.TG_WRITER_DIR,readerDir=process.env.TG_READER_DIR,workerDir=process.env.TG_WORKER_DIR;
+if(owner!=='temporal-gateway-test'||!writerDir||!readerDir||!workerDir)throw Error('Provision dedicated temporal-gateway-test Reader, Writer and Worker credentials; no shared namespace');
+const config=(directory,role)=>({owner,directory,role,timeoutMs:10000});
+const key='tg-'+randomUUID();
+const queue=key;
+const scope=resource=>({owner:'acceptance',tenant:'fixture',resource:key+'-'+resource});
+const ctx=(resource,op,revision=1)=>({scope:scope(resource),revision,operationId:key+'-'+op,correlation:key});
+const start={kind:'start',handler:'acceptanceWorkflow',queue,payloadRef:'fixture-ref',timeoutMs:180000};
+const deadline=async(fn,label,ms=45000)=>{
+  const end=Date.now()+ms;
+  while(Date.now()<end){if(await fn())return;await sleep(250);}
+  throw Error('Timed out: '+label);
+};
+async function bounded(promise,ms,label){
+  let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timed out: '+label)),ms);})]);}
+  finally{clearTimeout(timer);}
+}
+function launch(mode='normal'){
+  const child=fork(fileURLToPath(new URL('../fixtures/worker.mjs',import.meta.url)),[queue,mode],{stdio:['ignore','inherit','inherit','ipc']});
+  const exited=once(child,'exit');void exited.catch(()=>{});
+  const ready=bounded(Promise.race([once(child,'message').then(([m])=>assert.equal(m.state,'polling')),exited.then(()=>{throw Error('Worker exited before polling');})]),45000,'worker polling');
+  void ready.catch(()=>{});
+  return {child,exited,ready};
+}
+async function stop(w,crash=false){
+  if(!w||w.child.exitCode!==null||w.child.signalCode!==null)return;
+  if(crash)assert(w.child.kill('SIGKILL'));else w.child.send('stop');
+  const [code]=await bounded(w.exited,20000,'worker exit');
+  if(crash)assert.notEqual(code,0);else assert.equal(code,0);
+}
+// Independent read-only provider probe. Used only to prove checkpoint and
+// completion, never to dispatch or replace Gateway commands.
+async function probe(fn){
+  const read=n=>readFile(join(readerDir,n));
+  const [ca,crt,key,token]=await Promise.all([read('ca.crt'),read('client.crt'),read('client.key'),read('token.jwt')]);
+  const c=Connection.lazy({address:'127.0.0.1:7233',tls:{serverRootCACertificate:ca,serverNameOverride:'temporal',clientCertPair:{crt,key}},metadata:{authorization:'Bearer '+token.toString().trim()},connectTimeout:10000});
+  try{return await c.withDeadline(Date.now()+10000,()=>fn(new Client({connection:c,namespace:'nl-'+owner})));}finally{await c.close();}
+}
+test('secured Temporal: dispatch, persisted workflow checkpoint, worker crash/restart, signal, cancellation, schedule and lost acknowledgement', {timeout:240000}, async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'tg-acceptance-'));
+  const ledger=openLedger(join(dir,'owner.sqlite'));
+  const provider=desktopProvider(config(writerDir,'Writer'));
+  const ports={ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null};
+  const gateway=new Gateway(provider,ports,{acceptanceWorkflow:[queue]},['finish']);
+  const reader=desktopProvider(config(readerDir,'Reader'));
+  const readGateway=new Gateway(reader,ports,{acceptanceWorkflow:[queue]},['finish']);
+  let first,second, scheduleCreated=false, uncertain, cancellable, main;
+  try{
+    assert.equal((await gateway.readiness()).state,'ready');
+    assert.equal((await readGateway.readiness()).state,'ready');
+    const mismatch=desktopProvider(config(readerDir,'Writer'));
+    try{assert.equal((await new Gateway(mismatch,ports,{},[]).readiness()).state,'degraded');}finally{await mismatch.close();}
+    first=launch();await first.ready;
+    const c=ctx('main','start');
+    main=await gateway.execute(c,start);
+    assert.equal(main.disposition,'accepted');assert(main.runId);
+    assert.deepEqual(await gateway.execute(c,start),main);
+    await deadline(async()=>probe(async client=>{
+      const h=await client.workflow.getHandle(main.reference,main.runId).fetchHistory();
+      return h.events?.some(e=>e.workflowTaskCompletedEventAttributes);
+    }),'durable workflow task checkpoint');
+    await stop(first,true);
+    second=launch();await second.ready;
+    assert.equal((await gateway.execute(ctx('main','finish'),{kind:'signal',signal:'finish',runId:main.runId,payloadRef:'fixture-ref'})).disposition,'accepted');
+    await deadline(async()=> (await readGateway.reconcile(c,'execution',main.runId)).status==='COMPLETED','recovered technical completion');
+    assert.equal(await probe(client=>client.workflow.getHandle(main.reference,main.runId).result()),'matched');
+    const cancelContext=ctx('cancel','cancel-start');
+    cancellable=await gateway.execute(cancelContext,start);
+    assert.equal(cancellable.disposition,'accepted');assert(cancellable.runId);
+    assert.equal((await gateway.execute(ctx('cancel','cancel'),{kind:'cancel',runId:cancellable.runId})).disposition,'accepted');
+    await deadline(async()=> (await readGateway.reconcile(cancelContext,'execution',cancellable.runId)).status==='CANCELLED','observed cancellation');
+    const schedule={kind:'schedule-create',handler:start.handler,queue,payloadRef:start.payloadRef,timeoutMs:30000,intervalMs:86400000,catchupMs:10000};
+    const sc=ctx('schedule','create');
+    const created=await gateway.execute(sc,schedule);scheduleCreated=created.disposition!=='rejected';
+    assert.equal(created.disposition,'accepted');
+    assert.equal((await readGateway.reconcile(sc,'schedule')).status,'paused');
+    assert.equal((await gateway.execute(ctx('schedule','update',2),{...schedule,kind:'schedule-update',intervalMs:172800000})).disposition,'accepted');
+    assert.equal((await gateway.execute(ctx('schedule','resume',2),{kind:'schedule-resume'})).disposition,'accepted');
+    assert.equal((await readGateway.reconcile(sc,'schedule')).status,'active');
+    assert.equal((await gateway.execute(ctx('schedule','pause',2),{kind:'schedule-pause'})).disposition,'accepted');
+    assert.equal((await gateway.execute(ctx('schedule','delete',2),{kind:'schedule-delete'})).disposition,'accepted');
+    assert.equal((await readGateway.reconcile(sc,'schedule')).state,'absent');scheduleCreated=false;
+    // Inject a lost acknowledgement AFTER a genuine provider acceptance.
+    let calls=0;
+    const lost=new Gateway({...provider,async execute(ref,op){calls++;uncertain=await provider.execute(ref,op);throw Error('simulated lost acknowledgement');}},ports,{acceptanceWorkflow:[queue]},['finish']);
+    const uc=ctx('unknown','unknown');
+    assert.equal((await lost.execute(uc,start)).disposition,'unknown');
+    assert.equal((await lost.execute(uc,start)).disposition,'unknown');
+    assert.equal(calls,1);
+    assert.equal((await readGateway.reconcile(uc,'execution',uncertain.runId)).state,'observed');
+    assert.equal((await gateway.execute({...ctx('denied','denied'),scope:{...scope('denied'),tenant:'other'}},start)).code,'forbidden');
+    await stop(second);
+  }finally{
+    // Fixture cleanup only, via the public provider adapter. No domain data.
+    for(const [resource,receipt] of [['main',main],['cancel',cancellable],['unknown',uncertain]]){
+      if(receipt?.runId)await provider.execute(resourceReference(scope(resource),'execution'),{kind:'cancel',runId:receipt.runId}).catch(()=>{});
+    }
+    if(scheduleCreated)await provider.execute(resourceReference(scope('schedule'),'schedule'),{kind:'schedule-delete'}).catch(()=>{});
+    for(const w of [first,second])if(w&&w.child.exitCode===null&&w.child.signalCode===null){w.child.kill('SIGKILL');await bounded(w.exited,10000,'cleanup').catch(()=>{});}
+    await gateway.close();await readGateway.close();ledger.close();await rm(dir,{recursive:true,force:true});
+  }
+});
+
+test('secured Temporal: active activity heartbeat survives forced worker termination and recovers on attempt two',{timeout:180000},async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'tg-heartbeat-'));
+  const ledger=openLedger(join(dir,'owner.sqlite'));
+  const provider=desktopProvider(config(writerDir,'Writer'));
+  const gateway=new Gateway(provider,{ledger,authorise:async c=>c.scope.tenant==='fixture',now:()=>null},{heartbeatWorkflow:[queue]},[]);
+  const context=ctx('heartbeat','heartbeat-start');
+  let first,replacement,receipt;
+  try{
+    first=launch('first');await first.ready;
+    receipt=await gateway.execute(context,{...start,handler:'heartbeatWorkflow',payloadRef:'checkpoint-ref'});
+    assert.equal(receipt.disposition,'accepted');assert(receipt.runId);
+    await deadline(async()=>probe(async client=>{
+      const d=await client.workflowService.describeWorkflowExecution({namespace:'nl-'+owner,execution:{workflowId:receipt.reference,runId:receipt.runId}});
+      const activity=d.pendingActivities?.find(a=>a.attempt===1);
+      const payload=activity?.heartbeatDetails?.payloads?.[0];
+      return !!payload?.data && JSON.parse(Buffer.from(payload.data).toString('utf8'))==='checkpoint-ref';
+    }),'provider-persisted attempt-one heartbeat');
+    assert.equal(first.child.exitCode,null);
+    await stop(first,true);
+    replacement=launch('replacement');await replacement.ready;
+    await deadline(async()=> (await gateway.reconcile(context,'execution',receipt.runId)).status==='COMPLETED','recovered activity completion',90000);
+    const observed=await probe(async client=>{
+      const handle=client.workflow.getHandle(receipt.reference,receipt.runId);
+      return {result:await handle.result(),history:await handle.fetchHistory()};
+    });
+    assert.equal(observed.result,'recovered:checkpoint-ref');
+    assert.equal(observed.history.events?.filter(e=>e.activityTaskCompletedEventAttributes).length,1);
+    await stop(replacement);
+  }finally{
+    if(receipt?.runId)await provider.execute(receipt.reference,{kind:'cancel',runId:receipt.runId}).catch(()=>{});
+    for(const w of [first,replacement])if(w&&w.child.exitCode===null&&w.child.signalCode===null){w.child.kill('SIGKILL');await bounded(w.exited,10000,'cleanup').catch(()=>{});}
+    await gateway.close();ledger.close();await rm(dir,{recursive:true,force:true});
+  }
+});
