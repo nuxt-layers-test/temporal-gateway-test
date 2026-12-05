@@ -18,7 +18,7 @@
     "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#2fd937121fa071e470002dda77a56dc69e736e39",
     "@nuxt-layers/error-normalisation": "github:nuxt-layers/error-normalisation#0f9b3c3eb33f63113232e470ea3c896a07037191",
     "@nuxt-layers/clock": "github:nuxt-layers/clock#292a94d28bc7bd3c8003796a4436d588750ce5f3",
-    "zod": "4.6.5"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "tsx": "4.23.15"
