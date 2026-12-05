@@ -15,7 +15,7 @@
   "dependencies": {
     "@temporalio/client": "1.24.0",
     "@temporalio/workflow": "1.24.0",
-    "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#a2116c2e767263f013e84e81902be1ab7b5802ef",
+    "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#2fd937121fa071e470002dda77a56dc69e736e39",
     "@nuxt-layers/error-normalisation": "github:nuxt-layers/error-normalisation#0f9b3c3eb33f63113232e470ea3c896a07037191",
     "@nuxt-layers/clock": "github:nuxt-layers/clock#292a94d28bc7bd3c8003796a4436d588750ce5f3",
     "zod": "4.6.6"
