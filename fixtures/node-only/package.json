@@ -7,6 +7,6 @@
     "node": "26.14.0"
   },
   "dependencies": {
-    "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#aa6f79caf1769e7c93059758df039a4bc05e0cac"
+    "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#fc19fa3cc808fc3b104f8ba1e5e9cb2e0d77f7f8"
   }
 }
