@@ -52,6 +52,20 @@ jobs:
         run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm typecheck
       - name: Build
         run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm build
+      - name: Verify production server route loads before lockfile publication
+        shell: bash
+        run: |
+          HOST=127.0.0.1 PORT=3121 node .output/server/index.mjs > "${RUNNER_TEMP}/temporal-smoke.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; cat "${RUNNER_TEMP}/temporal-smoke.log"' EXIT
+          ready=false
+          for i in $(seq 1 50); do
+            if curl -fsS http://127.0.0.1:3121/api/session >/dev/null; then ready=true; break; fi
+            sleep 0.2
+          done
+          test "$ready" = true
+          status=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3121/api/temporal-operations)
+          test "$status" = 403
       - name: Transfer verified lockfile text
         run: |
           sha256sum pnpm-lock.yaml fixtures/node-only/pnpm-lock.yaml
