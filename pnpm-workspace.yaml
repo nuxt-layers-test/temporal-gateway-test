@@ -4,3 +4,7 @@ allowBuilds:
   '@swc/core': true
   esbuild: true
   protobufjs: true
+
+overrides:
+  vite: 8.4.1
+  nitropack: 2.14.0

@@ -16,3 +16,28 @@ jobs:
           package-manager-cache: false
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm install --frozen-lockfile
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm test:contract
+  presentation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm install --frozen-lockfile
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm --dir fixtures/node-only install --frozen-lockfile
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm test:headless-install
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm typecheck
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm build
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm exec playwright install --with-deps chromium
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm test:presentation
+  quality:
+    if: ${{ always() }}
+    needs: [contract, presentation]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require independent checks
+        env:
+          CONTRACT_RESULT: ${{ needs.contract.result }}
+          PRESENTATION_RESULT: ${{ needs.presentation.result }}
+        run: test "$CONTRACT_RESULT" = success && test "$PRESENTATION_RESULT" = success

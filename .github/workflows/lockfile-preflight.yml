@@ -1,0 +1,82 @@
+name: Dependency preflight
+
+on:
+  pull_request:
+    paths:
+      - 'package.json'
+      - 'fixtures/node-only/package.json'
+      - 'fixtures/node-only/pnpm-lock.yaml'
+      - 'fixtures/node-only/pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - 'toolchain.json'
+      - '.node-version'
+      - '.github/workflows/lockfile-preflight.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Resolve with unchanged supply-chain policy
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! npm exec --yes --package=corepack@0.36.0 -- corepack pnpm install --lockfile-only --no-frozen-lockfile 2>&1 | tee "${RUNNER_TEMP}/resolution.log"; then
+            if ! grep -q ERR_PNPM_EXOTIC_SUBDEP "${RUNNER_TEMP}/resolution.log"; then
+              exit 1
+            fi
+            mv pnpm-lock.yaml "${RUNNER_TEMP}/prior-pnpm-lock.yaml"
+            npm exec --yes --package=corepack@0.36.0 -- corepack pnpm install --lockfile-only --no-frozen-lockfile
+          fi
+      - name: Verify frozen installation
+        run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm install --frozen-lockfile
+      - name: Resolve isolated Node-only graph
+        run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm --dir fixtures/node-only install --lockfile-only --no-frozen-lockfile
+      - name: Verify isolated frozen install
+        run: |
+          npm exec --yes --package=corepack@0.36.0 -- corepack pnpm --dir fixtures/node-only install --frozen-lockfile
+          npm exec --yes --package=corepack@0.36.0 -- corepack pnpm test:headless-install
+      - name: Typecheck
+        run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm typecheck
+      - name: Build
+        run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm build
+      - name: Verify production server route loads before lockfile publication
+        shell: bash
+        run: |
+          HOST=127.0.0.1 PORT=3121 node .output/server/index.mjs > "${RUNNER_TEMP}/temporal-smoke.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; cat "${RUNNER_TEMP}/temporal-smoke.log"' EXIT
+          ready=false
+          for i in $(seq 1 50); do
+            if curl -fsS http://127.0.0.1:3121/api/session >/dev/null; then ready=true; break; fi
+            sleep 0.2
+          done
+          test "$ready" = true
+          status=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3121/api/temporal-operations)
+          test "$status" = 403
+      - name: Transfer verified lockfile text
+        run: |
+          sha256sum pnpm-lock.yaml fixtures/node-only/pnpm-lock.yaml
+          base64 -w 1000 pnpm-lock.yaml | sed 's/^/LOCKFILE_DATA /'
+          base64 -w 1000 fixtures/node-only/pnpm-lock.yaml | sed 's/^/NODE_LOCKFILE_DATA /'
+      - name: Publish verified generated lockfile for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-pnpm-lockfile-${{ github.event.pull_request.head.sha }}
+          path: |
+            pnpm-lock.yaml
+            fixtures/node-only/pnpm-lock.yaml
+          if-no-files-found: error
+          retention-days: 3
