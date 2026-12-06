@@ -186,8 +186,8 @@ importers:
   .:
     dependencies:
       '@nuxt-layers/temporal-gateway':
-        specifier: github:nuxt-layers/temporal-gateway#aa6f79caf1769e7c93059758df039a4bc05e0cac
-        version: https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/aa6f79caf1769e7c93059758df039a4bc05e0cac
+        specifier: github:nuxt-layers/temporal-gateway#fc19fa3cc808fc3b104f8ba1e5e9cb2e0d77f7f8
+        version: https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/fc19fa3cc808fc3b104f8ba1e5e9cb2e0d77f7f8
 
 packages:
 
@@ -339,8 +339,8 @@ packages:
     peerDependencies:
       tslib: '2'
 
-  '@nuxt-layers/temporal-gateway@https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/aa6f79caf1769e7c93059758df039a4bc05e0cac':
-    resolution: {gitHosted: true, integrity: sha512-VTvgeh7z/+iUgk/SNdc18zv5+96Bwnxwhl0T/GMVm3C48HLwEGZ2KWw1YSbhbC4zBDoPRiOCEsALX+1V5/4Kgg==, tarball: https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/aa6f79caf1769e7c93059758df039a4bc05e0cac}
+  '@nuxt-layers/temporal-gateway@https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/fc19fa3cc808fc3b104f8ba1e5e9cb2e0d77f7f8':
+    resolution: {gitHosted: true, integrity: sha512-XZtWbtk2g3Sl1Y1YqlhW7jaLRvj3IdOvLXa3GA8uMgKwqsvpFFFNLayrvyq10Dz6cCsi0mf+vBX1HAR9WWYxXw==, tarball: https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/fc19fa3cc808fc3b104f8ba1e5e9cb2e0d77f7f8}
     version: 0.1.0
     engines: {node: '>=26'}
     peerDependencies:
@@ -1099,7 +1099,7 @@ snapshots:
       '@jsonjoy.com/codegen': 17.67.0(tslib@2.9.1)
       tslib: 2.9.1
 
-  '@nuxt-layers/temporal-gateway@https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/aa6f79caf1769e7c93059758df039a4bc05e0cac':
+  '@nuxt-layers/temporal-gateway@https://codeload.github.com/nuxt-layers/temporal-gateway/tar.gz/fc19fa3cc808fc3b104f8ba1e5e9cb2e0d77f7f8':
     dependencies:
       '@temporalio/activity': 1.24.0
       '@temporalio/client': 1.24.0
