@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { desktopProvider } from '@nuxt-layers/temporal-gateway/temporal'
+import { desktopProvider } from '@nuxt-layers/temporal-gateway/temporal/client'
 import { observeTemporalOperations } from '@nuxt-layers/temporal-gateway/nuxt/server'
 import { qualifiedClock } from '../../fixtures/clock'
 const owner = 'temporal-gateway-test'
@@ -9,7 +9,7 @@ export default defineEventHandler(event => {
   const local = process.platform === 'win32' ? process.env.LOCALAPPDATA : undefined
   return observeTemporalOperations({
     namespace: 'nl-' + owner, queue: 'temporal-gateway-test-operations',
-    adapterRevision: '1f774c4aaca833c0dc0a077bfa187ca42127ee62', clock: qualifiedClock,
+    adapterRevision: '8bbeb3eff5245452f6758277bd4bad746712f909', clock: qualifiedClock,
     reader: local ? () => desktopProvider({ owner, role: 'Reader', timeoutMs: 5000, clock: qualifiedClock,
       directory: join(local, 'NuxtLayers/development/temporal-security/consumers', owner + '-reader') }) : null,
   })
