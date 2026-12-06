@@ -52,8 +52,8 @@ test('independent optional presentation, scope, semantics, responsiveness and ac
         // Separate rendering fixture; never provider acceptance.
         const ref='nl-v1-execution-'+'a'.repeat(64)
         const view={...data,state:'ready',observedAt:'2026-12-06T12:00:00.000Z',queue:{name:'temporal-gateway-test-operations',state:'observed',workflowPollers:0,activityPollers:0},inventory:{state:'observed',coverage:'first-page-only',executions:[{reference:ref,status:'FAILED'}],schedules:[]}}
-        let mode='records'
-        await page.route('**/api/temporal-operations',route=>route.fulfill(mode==='failure'?{status:503,json:{}}:{json:mode==='unavailable'?{...view,state:'degraded',observedAt:null,inventory:{state:'unknown',coverage:'unavailable',executions:null,schedules:null}}:view}))
+        let fixtureMode='records'
+        await page.route('**/api/temporal-operations',route=>route.fulfill(fixtureMode==='failure'?{status:503,json:{}}:{json:fixtureMode==='unavailable'?{...view,state:'degraded',observedAt:null,inventory:{state:'unknown',coverage:'unavailable',executions:null,schedules:null}}:view}))
         await select('Executions and schedules')
         await page.getByRole('button',{name:'Refresh observations'}).click()
         const table=page.getByRole('table',{name:'Executions',exact:true})
@@ -61,10 +61,10 @@ test('independent optional presentation, scope, semantics, responsiveness and ac
         await table.getByRole('cell',{name:'Failed',exact:true}).waitFor()
         await page.getByRole('searchbox').fill('no-match')
         await page.getByText('No displayed records match this search.',{exact:true}).waitFor()
-        mode='unavailable';await page.getByRole('button',{name:'Refresh observations'}).click()
+        fixtureMode='unavailable';await page.getByRole('button',{name:'Refresh observations'}).click()
         await page.getByText('Unavailable — not an empty result.',{exact:true}).first().waitFor()
         assert.equal(await page.getByText('No matching Gateway references on this page.',{exact:true}).count(),0)
-        mode='failure';await page.getByRole('button',{name:'Refresh observations'}).click()
+        fixtureMode='failure';await page.getByRole('button',{name:'Refresh observations'}).click()
         await page.getByRole('alert').filter({hasText:'The observation request failed.'}).waitFor()
         assert.equal(await table.count(),0)
       }finally{await context.close()}
