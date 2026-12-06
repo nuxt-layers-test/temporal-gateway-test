@@ -9,7 +9,7 @@ export default defineEventHandler(event => {
   const local = process.platform === 'win32' ? process.env.LOCALAPPDATA : undefined
   return observeTemporalOperations({
     namespace: 'nl-' + owner, queue: 'temporal-gateway-test-operations',
-    adapterRevision: '2aae3497f7350fc8454334e1d90e8843ac9426aa', clock: qualifiedClock,
+    adapterRevision: 'c211a265559cdc0798f63676e3141732a345228e', clock: qualifiedClock,
     reader: local ? () => desktopProvider({ owner, role: 'Reader', timeoutMs: 5000, clock: qualifiedClock,
       directory: join(local, 'NuxtLayers/development/temporal-security/consumers', owner + '-reader') }) : null,
   })
