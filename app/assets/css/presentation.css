@@ -1,0 +1,5 @@
+@reference '@nuxt-layers/theme-manager/presentation.css';
+@import '@nuxt-layers/ui/tailwind.css';
+@source '../../../node_modules/@nuxt-layers/temporal-gateway/app';
+@tailwind utilities;
+html { scrollbar-gutter: stable; }

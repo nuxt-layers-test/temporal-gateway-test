@@ -1,0 +1,7 @@
+# Separate, clean consumer graph: no framework, UI or Clock package.
+packages:
+  - '.'
+allowBuilds:
+  '@swc/core': true
+  esbuild: true
+  protobufjs: true

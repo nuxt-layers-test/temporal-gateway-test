@@ -1,0 +1,16 @@
+import { join } from 'node:path'
+import { desktopProvider } from '@nuxt-layers/temporal-gateway/temporal'
+import { observeTemporalOperations } from '@nuxt-layers/temporal-gateway/nuxt/server'
+import { qualifiedClock } from '../../fixtures/clock'
+const owner = 'temporal-gateway-test'
+export default defineEventHandler(event => {
+  setResponseHeader(event, 'Cache-Control', 'private, no-store')
+  if (!permitted(event)) throw createError({ statusCode: 403 })
+  const local = process.platform === 'win32' ? process.env.LOCALAPPDATA : undefined
+  return observeTemporalOperations({
+    namespace: 'nl-' + owner, queue: 'temporal-gateway-test-operations',
+    adapterRevision: '2aae3497f7350fc8454334e1d90e8843ac9426aa', clock: qualifiedClock,
+    reader: local ? () => desktopProvider({ owner, role: 'Reader', timeoutMs: 5000, clock: qualifiedClock,
+      directory: join(local, 'NuxtLayers/development/temporal-security/consumers', owner + '-reader') }) : null,
+  })
+})

@@ -10,17 +10,32 @@
   "scripts": {
     "test:contract": "node --test tests/contract.test.mjs",
     "test:temporal": "node --import tsx --test --test-concurrency=1 tests/temporal.test.mjs",
-    "test": "pnpm test:contract"
+    "test": "pnpm test:contract",
+    "typecheck": "nuxt typecheck",
+    "build": "nuxt build",
+    "test:headless-install": "node scripts/check-headless-install.mjs",
+    "test:presentation": "node scripts/presentation-acceptance.mjs",
+    "dev": "nuxt dev --host 127.0.0.1 --port 3121"
   },
   "dependencies": {
     "@temporalio/client": "1.24.0",
     "@temporalio/workflow": "1.24.0",
-    "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#2fd937121fa071e470002dda77a56dc69e736e39",
+    "@nuxt-layers/temporal-gateway": "github:nuxt-layers/temporal-gateway#2aae3497f7350fc8454334e1d90e8843ac9426aa",
     "@nuxt-layers/error-normalisation": "github:nuxt-layers/error-normalisation#0f9b3c3eb33f63113232e470ea3c896a07037191",
-    "@nuxt-layers/clock": "github:nuxt-layers/clock#292a94d28bc7bd3c8003796a4436d588750ce5f3",
+    "@nuxt-layers/clock": "github:nuxt-layers/clock#23450c1cf7c65d820b3eb0b75a9fabd6e084da9e",
     "zod": "4.6.6"
   },
   "devDependencies": {
-    "tsx": "4.23.15"
+    "tsx": "4.23.15",
+    "@nuxt-layers/ui": "github:nuxt-layers/ui#026bf19005e86bcf1496d7839c16570713aee17c",
+    "@nuxt-layers/theme-manager": "github:nuxt-layers/theme-manager#0decbacb1c8566ab4e1f9d0b784a27bf4c47115e",
+    "nuxt": "4.7.1",
+    "vue": "3.5.47",
+    "vue-router": "5.6.1",
+    "@types/node": "26.6.11",
+    "typescript": "6.0.3",
+    "vue-tsc": "3.3.14",
+    "playwright": "1.65.2",
+    "@axe-core/playwright": "4.10.2"
   }
 }
